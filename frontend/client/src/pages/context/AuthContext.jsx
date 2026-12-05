@@ -1,7 +1,37 @@
 // src/pages/context/AuthContext.jsx
 import { createContext, useState, useEffect } from "react";
 
+const API = import.meta.env.VITE_API_URL || "http://localhost:5000";
+
 export const AuthContext = createContext();
+
+// WHY: the saved user can be days old. If the owner deactivated or
+// demoted this person since, the API now refuses them — so ask the
+// server for the current role/status and let PrivateRoute show the
+// right screen instead of a dashboard full of errors.
+// Returns { expired } or { updates }; a network failure returns {}
+// so the saved user is kept.
+const checkSession = async (savedToken) => {
+  try {
+    const res = await fetch(`${API}/api/profile`, {
+      headers: { Authorization: `Bearer ${savedToken}` },
+    });
+    const data = await res.json().catch(() => ({}));
+
+    // Token expired/invalid or the account was deleted
+    if (res.status === 401) return { expired: true };
+    if (res.status === 403 && data.code === "ACCOUNT_NOT_ACTIVE") {
+      return { updates: { status: data.status } };
+    }
+    if (res.ok && data.employee) {
+      const { role, status, name, phone } = data.employee;
+      return { updates: { role, status, name, phone } };
+    }
+  } catch {
+    // Offline or API asleep — keep the saved user
+  }
+  return {};
+};
 
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
@@ -14,9 +44,24 @@ export const AuthProvider = ({ children }) => {
 
     if (savedToken && savedUser) {
       try {
-        setUser(JSON.parse(savedUser));
+        const parsed = JSON.parse(savedUser);
+        setUser(parsed);
         setToken(savedToken);
-      } catch (e) {
+
+        // Refresh in the background — the page renders from the saved user meanwhile
+        checkSession(savedToken).then(({ expired, updates }) => {
+          if (expired) {
+            localStorage.removeItem("token");
+            localStorage.removeItem("user");
+            setUser(null);
+            setToken(null);
+          } else if (updates) {
+            const next = { ...parsed, ...updates };
+            localStorage.setItem("user", JSON.stringify(next));
+            setUser(next);
+          }
+        });
+      } catch {
         // WHY: If JSON.parse fails (corrupted data), clear storage and start fresh
         localStorage.removeItem("token");
         localStorage.removeItem("user");
