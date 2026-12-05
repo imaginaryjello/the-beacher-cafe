@@ -8,6 +8,7 @@ export default function Footer() {
   // Compute grouped hours from settings (falls back gracefully if not loaded)
   const hoursGroups = settings ? formatHoursDisplay(settings.hours) : [];
 
+  //setting the variables
   const phone = settings?.phone || "416-699-3874";
   const address = settings?.address || "2162 Queen St E, Toronto, ON";
   // One-tap directions; query includes the café name so Maps finds the listing
