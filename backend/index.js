@@ -58,6 +58,16 @@ app.listen(PORT, () => {
 });
 
 startCronJobs(); // call this after mongoose connects
+
+// ── HEALTH CHECK ──
+// WHY: one cheap URL for uptime monitors (UptimeRobot) and Render's health
+// check. Reports 503 when the database is down, so "site is up but broken"
+// still triggers an alert. readyState 1 = connected.
+app.get("/api/health", (req, res) => {
+  const dbUp = mongoose.connection.readyState === 1;
+  res.status(dbUp ? 200 : 503).json({ success: dbUp, db: dbUp ? "up" : "down" });
+});
+
 app.use("/api", router);
 app.use("/api/menu", menuRouter);
 app.use("/api/upload", upload);

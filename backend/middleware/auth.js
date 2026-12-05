@@ -1,17 +1,29 @@
 // middleware/auth.js
 import jwt from "jsonwebtoken";
+import Employee from "../model/employeeSchema.js";
+import { sendServerError } from "../utils/serverError.js";
 
 // ============================================
 // MIDDLEWARE 1: verifyToken
-// Checks that the request has a valid JWT.
-// Attaches the decoded payload to req.user.
+// Checks that the request has a valid JWT, then loads the
+// employee's CURRENT role + status from the database.
+// Attaches { id, role, status, email } to req.user.
+//
+// WHY look up the database instead of trusting the token:
+// the token lives for 7 days. If role/status came from the token,
+// a deactivated or demoted co-admin would keep their old powers
+// until it expired. One indexed findById per request is cheap.
+//
+// Only "accepted" accounts get past this point — pending and
+// inactive accounts are rejected with 403 + their status, so the
+// frontend can show the right screen.
 //
 // HOW TO USE:
 //   router.get("/protected", verifyToken, (req, res) => {
 //     res.json({ user: req.user }); // req.user = { id, role, status, email }
 //   });
 // ============================================
-export const verifyToken = (req, res, next) => {
+export const verifyToken = async (req, res, next) => {
   // WHY: Token comes in the Authorization header as "Bearer <token>"
   // We split on the space and take the second part.
   const authHeader = req.headers["authorization"];
@@ -24,19 +36,55 @@ export const verifyToken = (req, res, next) => {
     });
   }
 
+  let decoded;
   try {
     // WHY: jwt.verify() both decodes AND checks the signature + expiry.
     // If the token is tampered with or expired, it throws an error.
-    const decoded = jwt.verify(token, process.env.JWT_SECRET, {
+    decoded = jwt.verify(token, process.env.JWT_SECRET, {
       algorithms: ["HS256"],
     });
-    req.user = decoded; // { id, role, status, email, iat, exp }
-    next(); // move on to the actual route handler
   } catch (error) {
     return res.status(401).json({
       success: false,
       message: "Invalid or expired token.",
     });
+  }
+
+  try {
+    const employee = await Employee.findById(decoded.id).select(
+      "role status email",
+    );
+
+    // Account was deleted (rejected, or expired by the cleanup job)
+    if (!employee) {
+      return res.status(401).json({
+        success: false,
+        message: "Account no longer exists.",
+      });
+    }
+
+    req.user = {
+      id: employee._id.toString(),
+      role: employee.role,
+      status: employee.status,
+      email: employee.email,
+    };
+
+    if (employee.status !== "accepted") {
+      return res.status(403).json({
+        success: false,
+        code: "ACCOUNT_NOT_ACTIVE",
+        status: employee.status,
+        message:
+          employee.status === "pending"
+            ? "Account not yet approved by owner."
+            : "Your account has been deactivated.",
+      });
+    }
+
+    next(); // move on to the actual route handler
+  } catch (error) {
+    return sendServerError(res, error);
   }
 };
 
@@ -87,6 +135,9 @@ export const requireCoAdminOrAdmin = (req, res, next) => {
 // shouldn't be able to hit internal API routes.
 // The frontend also blocks them, but defense-in-depth
 // means the backend enforces it too.
+//
+// NOTE: verifyToken now enforces this for every protected
+// route. Kept as an explicit, harmless second check.
 // ============================================
 export const requireAccepted = (req, res, next) => {
   if (req.user.status !== "accepted") {

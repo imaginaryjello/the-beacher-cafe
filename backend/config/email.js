@@ -15,10 +15,20 @@ if (!process.env.RESEND_API_KEY) {
 
 const resend = new Resend(process.env.RESEND_API_KEY);
 
-// WHY onboarding@resend.dev: Resend's sandbox sender that works
-// immediately without verifying a domain. Swap for your verified
-// domain (e.g. reservations@thebeachercafe.com) in production.
-const FROM = "The Beacher Café <onboarding@resend.dev>";
+// WHY EMAIL_FROM is an env var: production needs a sender on a domain
+// verified in Resend (e.g. reservations@thebeachercafe.com). Switching
+// is then a Render dashboard change, not a code change.
+// Fallback is Resend's sandbox sender, which ONLY delivers to the
+// Resend account owner's address — fine locally, broken for customers.
+const SANDBOX_FROM = "The Beacher Café <onboarding@resend.dev>";
+const FROM = process.env.EMAIL_FROM || SANDBOX_FROM;
+
+if (FROM === SANDBOX_FROM) {
+  console.warn(
+    "[Email] EMAIL_FROM is not set — using Resend's sandbox sender. " +
+      "Customer emails will NOT be delivered. See .env.example.",
+  );
+}
 
 // ─────────────────────────────────────────
 // Reservation received (auto, on submit)

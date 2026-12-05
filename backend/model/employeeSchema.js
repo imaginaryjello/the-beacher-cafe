@@ -13,7 +13,8 @@ const employeeSchema = {
   },
   status: {
     type: String,
-    enum: ["pending", "accepted", "rejected"],
+    // "inactive" = deactivated by the owner (PATCH /deactivate/:id)
+    enum: ["pending", "accepted", "rejected", "inactive"],
     default: "pending",
   },
   approvalExpiresAt: { type: Date, default: null },
