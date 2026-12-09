@@ -118,21 +118,7 @@ const InactiveScreen = ({ logout }) => (
 // <PrivateRoute allowedRoles={["admin", "coadmin"]}> <EditPage /> </PrivateRoute>
 // ─────────────────────────────────────────
 const PrivateRoute = ({ children, allowedRoles = null }) => {
-  const { user, loading, logout } = useContext(AuthContext);
-
-  // While reading from localStorage, show a simple loader
-  if (loading) {
-    return (
-      <div className="min-h-screen bg-[#f5e8c7] flex items-center justify-center">
-        <p
-          className="text-xl text-[#3f2a1d]"
-          style={{ fontFamily: "Georgia, serif" }}
-        >
-          Loading...
-        </p>
-      </div>
-    );
-  }
+  const { user, logout } = useContext(AuthContext);
 
   // Not logged in at all → go to login
   if (!user) {

@@ -112,7 +112,7 @@ const NotificationBell = () => {
       );
       setUnreadCount((c) => Math.max(0, c - 1));
       handleNavigate(notification);
-    } catch (_) {}
+    } catch { /* ignore */ }
   };
 
   // ── NAVIGATE based on notification type ──
@@ -134,7 +134,7 @@ const NotificationBell = () => {
       });
       setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
       setUnreadCount(0);
-    } catch (_) {}
+    } catch { /* ignore */ }
   };
 
   return (

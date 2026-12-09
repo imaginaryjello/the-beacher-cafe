@@ -1,13 +1,13 @@
 // src/pages/Dashboard/Dashboard.jsx
-import { useState, useEffect, useContext } from "react";
+import { useState, useContext } from "react";
 import { Outlet, Link, useLocation } from "react-router-dom";
 import { AuthContext } from "../context/AuthContext";
 import NotificationBell from "../../components/NotificationBell";
 
 const Dashboard = () => {
-  const { user, token, logout } = useContext(AuthContext);
+  const { user, logout } = useContext(AuthContext);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [unreadCount, setUnreadCount] = useState(0);
+  const [unreadCount] = useState(0);
   const location = useLocation();
 
   const isActive = (path) => location.pathname === path;

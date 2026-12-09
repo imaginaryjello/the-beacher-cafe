@@ -319,6 +319,7 @@ const Members = () => {
         setError(data.message);
       }
     } catch (err) {
+      console.error(err);
       setError("Failed to load members. Is the server running?");
     } finally {
       setFetchLoading(false);
@@ -348,6 +349,7 @@ const Members = () => {
         alert(data.message || "Something went wrong.");
       }
     } catch (err) {
+      console.error(err);
       alert("Network error. Please try again.");
     } finally {
       setActionLoading(false);

@@ -227,7 +227,7 @@ const GalleryTab = ({
         return { name: f.name, status: "error", error: "Over 5MB" };
       return { name: f.name, status: "pending", file: f };
     });
-    setBulkQueue(work.map(({ file, ...row }) => row)); // strip File for display
+    setBulkQueue(work.map(({ name, status, error }) => ({ name, status, error }))); // drop File for display
     setBulkRunning(true);
     setError(null);
 

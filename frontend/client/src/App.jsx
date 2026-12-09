@@ -39,7 +39,7 @@ const ComingSoon = ({ page }) => (
 );
 
 // Context + Guards
-import { AuthProvider } from "./pages/context/AuthContext";
+import { AuthProvider } from "./pages/context/AuthProvider";
 import PrivateRoute from "./utils/PrivateRoute";
 
 function App() {
