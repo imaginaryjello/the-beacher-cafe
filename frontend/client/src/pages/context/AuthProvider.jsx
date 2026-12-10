@@ -10,6 +10,8 @@ const API = import.meta.env.VITE_API_URL || "http://localhost:5000";
 // right screen instead of a dashboard full of errors.
 // Returns { expired } or { updates }; a network failure returns {}
 // so the saved user is kept.
+
+//checking the changes for CI
 const checkSession = async (savedToken) => {
   try {
     const res = await fetch(`${API}/api/profile`, {
