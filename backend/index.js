@@ -13,6 +13,9 @@ import galleryRouter from "./routes/gallery.js";
 import galleryPageRouter from "./routes/galleryPage.js";
 import specialsRouter from "./routes/specials.js";
 
+import pino from "pino";
+import pinoHttp from "pino-http";
+
 import notificationRouter from "./routes/notifications.js";
 
 import { startCronJobs } from "./utils/cronjobs.js";
@@ -37,6 +40,18 @@ const app = express();
 // express-rate-limit keys every request on the proxy's single IP,
 // so one abusive visitor exhausts the limit for ALL customers.
 app.set("trust proxy", 1);
+
+const logger = pino(
+  {
+    redact: {
+      paths: ["req.headers.authorization", "req.headers.cookie"],
+      censor: "[REDACTED]",
+    },
+  },
+  pino.destination({ dest: "logs/backend.log", mkdir: true }),
+);
+app.use(pinoHttp({ logger }));
+
 app.use(helmet());
 app.use(express.json());
 app.use(
@@ -65,7 +80,9 @@ startCronJobs(); // call this after mongoose connects
 // still triggers an alert. readyState 1 = connected.
 app.get("/api/health", (req, res) => {
   const dbUp = mongoose.connection.readyState === 1;
-  res.status(dbUp ? 200 : 503).json({ success: dbUp, db: dbUp ? "up" : "down" });
+  res
+    .status(dbUp ? 200 : 503)
+    .json({ success: dbUp, db: dbUp ? "up" : "down" });
 });
 
 app.use("/api", router);
