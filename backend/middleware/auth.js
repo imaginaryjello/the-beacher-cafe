@@ -30,6 +30,10 @@ export const verifyToken = async (req, res, next) => {
   const token = authHeader && authHeader.split(" ")[1];
 
   if (!token) {
+    req.log.warn(
+      { event: "auth_error", userId: req.user?.id, id: req.ip },
+      "Access denied. No token provided.",
+    );
     return res.status(401).json({
       success: false,
       message: "Access denied. No token provided.",
@@ -44,6 +48,7 @@ export const verifyToken = async (req, res, next) => {
       algorithms: ["HS256"],
     });
   } catch (error) {
+    req.log.warn({ event: "auth_error" }, "Invalid or expired token.");
     return res.status(401).json({
       success: false,
       message: "Invalid or expired token.",
@@ -57,6 +62,10 @@ export const verifyToken = async (req, res, next) => {
 
     // Account was deleted (rejected, or expired by the cleanup job)
     if (!employee) {
+      req.log.warn(
+        { event: "auth_error", userId: decoded.id, ip: req.ip },
+        "Account no longer exists.",
+      );
       return res.status(401).json({
         success: false,
         message: "Account no longer exists.",
@@ -71,6 +80,16 @@ export const verifyToken = async (req, res, next) => {
     };
 
     if (employee.status !== "accepted") {
+      req.log.warn(
+        {
+          event: "access_denied",
+          userId: req.user?.id,
+          role: req.user?.role,
+          path: req.originalUrl,
+          ip: req.ip,
+        },
+        "access denied - owner privileges required",
+      );
       return res.status(403).json({
         success: false,
         code: "ACCOUNT_NOT_ACTIVE",
@@ -99,6 +118,17 @@ export const verifyToken = async (req, res, next) => {
 // ============================================
 export const requireAdmin = (req, res, next) => {
   if (req.user.role !== "admin") {
+    req.log.warn(
+      {
+        event: "access_denied",
+
+        userId: req.user?.id,
+        role: req.user?.role,
+        path: req.originalUrl,
+        ip: req.ip,
+      },
+      "access denied - owner privileges required",
+    );
     return res.status(403).json({
       success: false,
       // WHY 403 not 401: 401 = "who are you?", 403 = "I know who you are, you just can't do this"
@@ -118,6 +148,16 @@ export const requireAdmin = (req, res, next) => {
 
 export const requireCoAdminOrAdmin = (req, res, next) => {
   if (req.user.role !== "admin" && req.user.role !== "coadmin") {
+    req.log.warn(
+      {
+        event: "access_denied",
+        userId: req.user?.id || "unknown",
+        role: req.user?.role || "unknown",
+        path: req.originalUrl,
+        ip: req.ip,
+      },
+      "Access denied. Manager or owner privileges required.",
+    );
     return res.status(403).json({
       success: false,
       message: "Access denied. Manager or owner privileges required.",
@@ -141,6 +181,16 @@ export const requireCoAdminOrAdmin = (req, res, next) => {
 // ============================================
 export const requireAccepted = (req, res, next) => {
   if (req.user.status !== "accepted") {
+    req.log.warn(
+      {
+        event: "access_denied",
+        userId: req.user?.id || "unknown",
+        role: req.user?.role || "unknown",
+        path: req.originalUrl,
+        ip: req.ip,
+      },
+      "Account is not accepted.",
+    );
     return res.status(403).json({
       success: false,
       message: "Account not yet approved by owner.",

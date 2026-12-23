@@ -49,6 +49,10 @@ router.post("/register", authLimiter, async (req, res) => {
 
     const existingEmployee = await Employee.findOne({ email });
     if (existingEmployee) {
+      req.log.warn(
+        { event: "registration_failed", email: email, ip: req.ip },
+        "Email already registered",
+      );
       return res.status(400).json({
         success: false,
         message: "Email already registered",
@@ -86,8 +90,13 @@ router.post("/register", authLimiter, async (req, res) => {
     // WHY: We deliberately do NOT issue a JWT here.
     // The employee must wait for owner approval, then log in manually.
     // Auto-logging in a pending user would bypass the approval gate.
+    req.log.info(
+      { event: "registration_successful", email: email, ip: req.ip },
+      "New employee registered",
+    );
     res.status(201).json({
       success: true,
+      event: "registration_successful",
       message:
         "Registration successful. Please wait for the owner to approve your account before logging in.",
       employee: {
@@ -100,8 +109,13 @@ router.post("/register", authLimiter, async (req, res) => {
     });
   } catch (error) {
     console.error("Registration error:", error);
+    req.log.error(
+      { event: "registration_error", email: email, ip: req.ip },
+      "Error creating new member",
+    );
     res.status(500).json({
       success: false,
+      event: "registration_error",
       message: "Error creating new member",
     });
   }
@@ -123,9 +137,27 @@ router.post("/login", authLimiter, async (req, res) => {
     const employeeData = await Employee.findOne({ email }).select("+password"); // WHY: we need the hashed password for comparison
 
     if (!employeeData) {
+      req.log.warn(
+        { event: "login_failed", email: email, ip: req.ip },
+        `Failed login attempt for ${email} from IP ${req.ip}`,
+        "login_failed",
+      );
       return res.status(404).json({
         success: false,
+        event: "login_failed",
         message: "Employee not found",
+      });
+    }
+    if (!employeeData.password) {
+      req.log.warn(
+        { event: "login_failed", email: email, ip: req.ip },
+        `Failed login attempt for ${email} from IP ${req.ip}`,
+        "login_failed",
+      );
+      return res.status(401).json({
+        success: false,
+        event: "login_failed",
+        message: "Invalid credentials",
       });
     }
 
@@ -135,8 +167,14 @@ router.post("/login", authLimiter, async (req, res) => {
     );
 
     if (!isPasswordValid) {
+      req.log.warn(
+        { event: "login_failed", email: email, ip: req.ip },
+        `Failed login attempt for ${email} from IP ${req.ip}`,
+        "login_failed",
+      );
       return res.status(401).json({
         success: false,
+        event: "login_failed",
         message: "Invalid password",
       });
     }
@@ -159,9 +197,14 @@ router.post("/login", authLimiter, async (req, res) => {
       // explicitly here too rather than relying on the library default.
       { expiresIn: "7d", algorithm: "HS256" },
     );
-
+    req.log.info(
+      { event: "login_successful", email: email, ip: req.ip },
+      `Successful login for ${email} from IP ${req.ip}`,
+      "login_successful",
+    );
     res.status(200).json({
       success: true,
+      event: "login_successful",
       message: "Login successful",
       token,
       user: {
@@ -175,8 +218,14 @@ router.post("/login", authLimiter, async (req, res) => {
     });
   } catch (error) {
     console.error("Login error:", error);
+    req.log.error(
+      { event: "login_error", email: req.body.email, ip: req.ip },
+      "Server error during login",
+      "login_error",
+    );
     res.status(500).json({
       success: false,
+      event: "login_error",
       message: "Server error during login",
     });
   }
@@ -202,6 +251,7 @@ router.get("/", verifyToken, requireAccepted, async (req, res) => {
     console.error("Error fetching employees:", error);
     res.status(500).json({
       success: false,
+      event: "login_error",
       message: "Error fetching employees",
     });
   }
@@ -219,15 +269,25 @@ router.get("/pending", verifyToken, requireAdmin, async (req, res) => {
       status: "pending",
     }).select("-password");
 
+    req.log.info(
+      { event: "pending_employees_fetched", count: pendingEmployees.length },
+      "Fetched pending employees for approval",
+    );
     res.status(200).json({
       success: true,
+      event: "pending_employees_fetched",
       count: pendingEmployees.length,
       employees: pendingEmployees,
     });
   } catch (error) {
     console.error(error);
+    req.log.error(
+      { event: "pending_employees_error", count: 0 },
+      "Error fetching pending employees",
+    );
     res.status(500).json({
       success: false,
+      event: "pending_employees_error",
       message: "Error fetching pending employees",
     });
   }
@@ -245,13 +305,26 @@ router.patch("/approve/:id", verifyToken, requireAdmin, async (req, res) => {
         status: "accepted",
         approvalExpiresAt: null, // WHY: Clear the expiry — they're approved, cron ignores them now
       },
-      { new: true }, // WHY: returns the updated document, not the old one
+      { new: true },
+
+      // WHY: returns the updated document, not the old one
     ).select("-password");
 
     if (!updated) {
-      return res
-        .status(404)
-        .json({ success: false, message: "Employee not found" });
+      req.log.warn(
+        {
+          event: "approval_error",
+          employeeId: req.params.id,
+          ip: req.ip,
+          userId: req.user.id,
+        },
+        `Attempted to approve non-existent employee ID ${req.params.id}`,
+      );
+      return res.status(404).json({
+        success: false,
+        event: "approval_error",
+        message: "Employee not found",
+      });
     }
 
     // Mark related notification as read
@@ -272,8 +345,20 @@ router.patch("/approve/:id", verifyToken, requireAdmin, async (req, res) => {
       },
     });
 
+    req.log.info(
+      {
+        event: "admin_action",
+        action: "approve",
+        actor: req.user.id,
+        target: req.params.id,
+        ip: req.ip,
+      },
+      "admin action",
+    );
+
     res.status(200).json({
       success: true,
+      event: `${updated.name} approval successful`,
       message: `${updated.name} has been approved.`,
       employee: updated,
     });
@@ -281,6 +366,7 @@ router.patch("/approve/:id", verifyToken, requireAdmin, async (req, res) => {
     console.error(error);
     res.status(500).json({
       success: false,
+      event: "approval_error",
       message: "Error approving employee",
     });
   }
@@ -299,6 +385,15 @@ router.delete("/reject/:id", verifyToken, requireAdmin, async (req, res) => {
     const deleted = await Employee.findByIdAndDelete(req.params.id);
 
     if (!deleted) {
+      req.log.warn(
+        {
+          event: "rejection_error",
+          actor: req.user.id,
+          target: req.params.id,
+          ip: req.ip,
+        },
+        `Attempted to reject non-existent employee ID ${req.params.id}`,
+      );
       return res
         .status(404)
         .json({ success: false, message: "Employee not found" });
@@ -309,12 +404,15 @@ router.delete("/reject/:id", verifyToken, requireAdmin, async (req, res) => {
 
     res.status(200).json({
       success: true,
+      event: `${deleted.name} rejection successful`,
       message: `${deleted.name}'s signup request has been rejected and removed.`,
     });
   } catch (error) {
     console.error(error);
+
     res.status(500).json({
       success: false,
+      event: "rejection_error",
       message: "Error rejecting employee",
     });
   }
@@ -336,6 +434,10 @@ router.patch("/promote/:id", verifyToken, requireAdmin, async (req, res) => {
 
     // WHY: Validate the target role. Owner cannot be assigned via this route.
     if (!["coadmin", "employee"].includes(role)) {
+      req.log.warn(
+        { event: "role_change_error", employeeId: req.params.id },
+        `Invalid role attempted for employee ID ${req.params.id}`,
+      );
       return res.status(400).json({
         success: false,
         message: 'Role must be "coadmin" or "employee".',
@@ -349,9 +451,15 @@ router.patch("/promote/:id", verifyToken, requireAdmin, async (req, res) => {
     ).select("-password");
 
     if (!updated) {
-      return res
-        .status(404)
-        .json({ success: false, message: "Employee not found" });
+      req.log.warn(
+        { event: "role_change_error", employeeId: req.params.id },
+        `Employee ID ${req.params.id} not found for role change`,
+      );
+      return res.status(404).json({
+        success: false,
+        event: "role_change_error",
+        message: "Employee not found",
+      });
     }
 
     //notification for role change
@@ -368,13 +476,31 @@ router.patch("/promote/:id", verifyToken, requireAdmin, async (req, res) => {
       },
     });
 
+    // promote route (include the new role)
+    req.log.info(
+      {
+        event: "admin_action",
+        action: "promote",
+        actor: req.user.id,
+        target: req.params.id,
+        newRole: role,
+        ip: req.ip,
+      },
+      "admin action",
+    );
+
     res.status(200).json({
       success: true,
+      event: `${updated.name} role change successful`,
       message: `${updated.name} is now a ${role}.`,
       employee: updated,
     });
   } catch (error) {
     console.error(error);
+    req.log.error(
+      { event: "role_change_error", employeeId: req.params.id },
+      `Error updating role for employee ID ${req.params.id}`,
+    );
     res.status(500).json({
       success: false,
       message: "Error updating role",
@@ -399,6 +525,10 @@ router.patch("/deactivate/:id", verifyToken, requireAdmin, async (req, res) => {
     ).select("-password");
 
     if (!updated) {
+      req.log.warn(
+        { event: "deactivation_error", employeeId: req.params.id },
+        `Employee ID ${req.params.id} not found for deactivation`,
+      );
       return res
         .status(404)
         .json({ success: false, message: "Employee not found" });
@@ -413,15 +543,33 @@ router.patch("/deactivate/:id", verifyToken, requireAdmin, async (req, res) => {
       metadata: { action: "deactivated", employeeName: updated.name },
     });
 
+    // deactivate route
+    req.log.info(
+      {
+        event: "admin_action",
+        action: "deactivate",
+        actor: req.user.id,
+        target: req.params.id,
+        ip: req.ip,
+      },
+      "admin action",
+    );
+
     res.status(200).json({
       success: true,
+      event: `${updated.name} deactivation successful`,
       message: `${updated.name} has been deactivated.`,
       employee: updated,
     });
   } catch (error) {
     console.error(error);
+    req.log.error(
+      { event: "deactivation_error", employeeId: req.params.id },
+      `Error deactivating employee ID ${req.params.id}`,
+    );
     res.status(500).json({
       success: false,
+      event: "deactivation_error",
       message: "Error deactivating employee",
     });
   }
@@ -443,6 +591,10 @@ router.get("/profile", verifyToken, async (req, res) => {
       "-password -resetPasswordToken -resetPasswordExpires",
     );
     if (!employee) {
+      req.log.warn(
+        { event: "profile_fetch_error", userId: req.user.id },
+        `Profile not found for user ID ${req.user.id}`,
+      );
       return res
         .status(404)
         .json({ success: false, message: "Profile not found" });
@@ -450,6 +602,10 @@ router.get("/profile", verifyToken, async (req, res) => {
     res.json({ success: true, employee });
   } catch (error) {
     console.error(error);
+    req.log.error(
+      { event: "profile_fetch_error", userId: req.user.id },
+      `Error fetching profile for user ID ${req.user.id}`,
+    );
     res.status(500).json({ success: false, message: "Error fetching profile" });
   }
 });
@@ -481,12 +637,10 @@ router.patch("/profile", verifyToken, async (req, res) => {
         _id: { $ne: req.user.id },
       });
       if (phoneInUse) {
-        return res
-          .status(400)
-          .json({
-            success: false,
-            message: "That phone number is already in use",
-          });
+        return res.status(400).json({
+          success: false,
+          message: "That phone number is already in use",
+        });
       }
     }
 
@@ -497,6 +651,10 @@ router.patch("/profile", verifyToken, async (req, res) => {
     ).select("-password -resetPasswordToken -resetPasswordExpires");
 
     if (!updated) {
+      req.log.warn(
+        { event: "profile_update_error", userId: req.user.id },
+        `Profile not found for user ID ${req.user.id}`,
+      );
       return res
         .status(404)
         .json({ success: false, message: "Employee not found" });
@@ -505,6 +663,10 @@ router.patch("/profile", verifyToken, async (req, res) => {
     res.json({ success: true, employee: updated, message: "Profile updated" });
   } catch (error) {
     console.error(error);
+    req.log.error(
+      { event: "profile_update_error", userId: req.user.id },
+      `Error updating profile for user ID ${req.user.id}`,
+    );
     res.status(500).json({ success: false, message: "Error updating profile" });
   }
 });
@@ -522,27 +684,27 @@ router.patch("/change-password", verifyToken, async (req, res) => {
     const { currentPassword, newPassword } = req.body;
 
     if (!currentPassword || !newPassword) {
-      return res
-        .status(400)
-        .json({
-          success: false,
-          message: "Current and new password are required",
-        });
+      return res.status(400).json({
+        success: false,
+        message: "Current and new password are required",
+      });
     }
 
     if (newPassword.length < 6) {
-      return res
-        .status(400)
-        .json({
-          success: false,
-          message: "New password must be at least 6 characters",
-        });
+      return res.status(400).json({
+        success: false,
+        message: "New password must be at least 6 characters",
+      });
     }
 
     // WHY select("+password"): password is select:false by default so it won't
     // appear in normal queries. We opt-in here because we need it for comparison.
     const employee = await Employee.findById(req.user.id).select("+password");
     if (!employee) {
+      req.log.warn(
+        { event: "change_password_error", userId: req.user.id },
+        `Employee not found for user ID ${req.user.id}`,
+      );
       return res
         .status(404)
         .json({ success: false, message: "Employee not found" });
@@ -560,6 +722,10 @@ router.patch("/change-password", verifyToken, async (req, res) => {
 
     res.json({ success: true, message: "Password changed successfully" });
   } catch (error) {
+    req.log.error(
+      { event: "change_password_error", userId: req.user.id },
+      `Error changing password for user ID ${req.user.id}`,
+    );
     res
       .status(500)
       .json({ success: false, message: "Error changing password" });
@@ -644,21 +810,25 @@ router.post("/reset-password", authLimiter, async (req, res) => {
     const { token, newPassword } = req.body;
 
     if (!token || !newPassword) {
-      return res
-        .status(400)
-        .json({
-          success: false,
-          message: "Token and new password are required",
-        });
+      req.log.warn(
+        { event: "reset_password_error", userId: req.user?.id || "unknown" },
+        "Token and new password are required",
+      );
+      return res.status(400).json({
+        success: false,
+        message: "Token and new password are required",
+      });
     }
 
     if (newPassword.length < 6) {
-      return res
-        .status(400)
-        .json({
-          success: false,
-          message: "Password must be at least 6 characters",
-        });
+      req.log.warn(
+        { event: "reset_password_error", userId: req.user?.id || "unknown" },
+        "New password must be at least 6 characters",
+      );
+      return res.status(400).json({
+        success: false,
+        message: "Password must be at least 6 characters",
+      });
     }
 
     const hashedToken = crypto.createHash("sha256").update(token).digest("hex");
